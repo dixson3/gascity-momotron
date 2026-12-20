@@ -2,6 +2,8 @@
 
 `build-reviewed-graph` is a Gas City build formula for teams that want to review the exact task graph before creating implementation beads. It extends `build-basic` and uses Gas City's existing design, implementation, and review roles. All graph review and execution run inside Gas City.
 
+[Compare the two delivery systems](docs/orchestration-roadmap.md) and see how this pack will qualify bpim server mode after the Momotron trials.
+
 ## Install
 
 Use a city with Gas City 1.5.3, Beads 1.4.0, `jq`, and `uv` with managed Python 3.11 or newer. The pack command uses the pinned PyYAML dependency declared in `assets/scripts/graph.py`. Give the target project rig the standard `gascity/roles` import. The pack manifest pins the upstream build methodology.
