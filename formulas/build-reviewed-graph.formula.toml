@@ -105,9 +105,22 @@ path = "../assets/scripts/checks/build-artifact-valid.sh"
 timeout = "5m"
 
 [[steps]]
+id = "archive-planning"
+title = "Commit the approved plan and decomposition to the feature branch"
+needs = ["decompose"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.run-operator", "momotron.operation" = "archive-planning" }
+description_file = "../assets/workflows/build-reviewed-graph/archive-planning.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/momograph-planning-commit.sh"
+timeout = "5m"
+
+[[steps]]
 id = "implement"
 title = "Drain build implementation"
-needs = ["decompose"]
+needs = ["archive-planning"]
 condition = "{{drain_policy}} == separate"
 metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "{{implementation_target}}" }
 description_file = "../assets/workflows/build-basic/implement.md"
@@ -119,7 +132,7 @@ member_access = "exclusive"
 [[steps]]
 id = "implement-same-session"
 title = "Drain build implementation in one shared session"
-needs = ["decompose"]
+needs = ["archive-planning"]
 condition = "{{drain_policy}} == same-session"
 metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "{{implementation_target}}" }
 description_file = "../assets/workflows/build-basic/implement-same-session.md"
@@ -141,9 +154,22 @@ metadata = { "gc.kind" = "scope", "gc.scope_name" = "reviewed-build", "gc.scope_
 description_file = "../assets/workflows/build-reviewed-graph/reviewed-build.md"
 
 [[steps]]
+id = "integrate-delivery"
+title = "Assemble implementation commits for review on the feature branch"
+needs = ["implement", "implement-same-session"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.run-operator", "momotron.operation" = "integrate" }
+description_file = "../assets/workflows/build-reviewed-graph/integrate-delivery.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/momograph-delivery-commit.sh"
+timeout = "5m"
+
+[[steps]]
 id = "summarize-implementation"
 title = "Write canonical implementation summary"
-needs = ["implement", "implement-same-session"]
+needs = ["integrate-delivery"]
 metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.run-operator", "gc.build.artifact_schema" = "gc.build.implementation-summary.v1", "gc.build.artifact_path_keys" = "gc.build.implementation_summary_path" }
 description_file = "../assets/workflows/build-base/summarize-implementation.md"
 [steps.check]
@@ -176,8 +202,21 @@ path = "../assets/scripts/checks/build-artifact-valid.sh"
 timeout = "5m"
 
 [[steps]]
-id = "publish"
-title = "Optionally publish build-basic"
+id = "archive-final"
+title = "Commit the verified final build record"
 needs = ["finalize"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.run-operator", "momotron.operation" = "archive-final" }
+description_file = "../assets/workflows/build-reviewed-graph/archive-final.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/momograph-final-commit.sh"
+timeout = "5m"
+
+[[steps]]
+id = "publish"
+title = "Optionally publish the archived feature branch"
+needs = ["archive-final"]
 metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.publisher" }
-description_file = "../assets/workflows/build-basic/publish.md"
+description_file = "../assets/workflows/build-reviewed-graph/publish.md"

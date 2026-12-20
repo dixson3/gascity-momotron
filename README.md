@@ -29,8 +29,22 @@ The workflow produces requirements and an implementation plan, runs the standard
 
 1. The decomposer writes `task-graph/draft.md` with stable task keys, dependencies, requirement references, acceptance criteria, and verification steps. Freezing a revision stores the original Markdown and its two upstream inputs.
 2. The implementation and test-risk reviewers each receive the frozen revision. Both submit findings against its graph, requirements, and plan digests. A request for changes sends the graph back for revision. The workflow allows up to three rounds. A revision must account for prior findings.
-3. After both lanes accept, the materializer verifies the approval and the current inputs again. It creates a blocked release bead, the implementation tasks, and their convoy. It reads back the task contents, typed dependencies and membership before closing the release bead. Stable IDs let an interrupted attempt reconcile existing records and finish the same operation.
-4. The build records the convoy on the workflow root and resumes the selected implementation mode, implementation review, and optional publication. The ordinary `build-basic` entry point remains available.
+3. After both lanes accept, the materializer verifies the inputs, creates the tasks behind a release barrier, and reads back the actual task contents, dependencies, and convoy membership.
+4. `archive-planning` commits the approved requirements, plan, review history, and both forms of the decomposition to the local feature branch `feature/momotron-<workflow-root-id>`. It releases the implementation tasks only after that commit succeeds. The branch starts at the rig's committed HEAD recorded when the graph is first frozen.
+5. Workers base their checkouts on the planning commit and record their verified commit IDs. `integrate-delivery` combines those commits on the feature branch. The implementation review uses the integrated revision. A conflict leaves the archive and worker commits available for inspection.
+6. After finalization, `archive-final` adds the implementation summary, review report, and factory-run report on top of the reviewed code. Optional publication uses this branch and final commit. With publishing disabled both commits remain in the rig's local Git repository.
+
+## Find a tracked plan
+
+Open `plans/index.md` on the feature branch or in the resulting PR. Each entry links to a per-plan `index.md` with relative links to the requirements, plan, graph reviews, and execution evidence. For the normal `plans/<request-bead-id>/build` working directory, the tracked bundle is `plans/<request-bead-id>/`. `decomposition.md` describes the work and bead mapping. `decomposition.yaml` contains the approved task payload with its original task keys and dependency edges. The index Markdown follows the OKF conventions used by YoshikoFlow. Upstream documents and frozen evidence retain their original bytes.
+
+From the project repository, an operator can read the index without switching checkouts:
+
+```sh
+git show "feature/momotron-${WORKFLOW_ROOT_ID:?set the workflow root bead ID}:plans/index.md"
+```
+
+The workflow root records `gc.momotron.archive_branch`, `gc.momotron.planning_commit`, `gc.momotron.delivery_commit`, and `gc.momotron.final_commit`. The planning commit remains available if implementation stops. A run that stops before planning approval has only its local working artifacts.
 
 ## Inspect a run
 
@@ -42,7 +56,7 @@ The run's `artifact_root` contains the requirements, implementation plan, and st
 | `provenance.json` | Workflow ID, rig and pack commit. |
 | `materialization.json` | Approved digest, review references, implementation convoy ID and task key to bead ID mapping. |
 
-Retain the journal, provenance, receipt, and upstream build documents together in the rig when archiving a build. `draft.md` and `inbox/` are working files. To inspect the current revision from a worker session, run `gc momotron graph --step "$STEP_ID" status` with its claimed workflow step ID. The workflow prompts supply the commands for each role. A run uses one root implementation convoy with a flat task dependency graph. The graph and review report formats are specified in [docs/graph-format.md](docs/graph-format.md).
+The archive selects the frozen journal, provenance, receipt, and build documents from this working directory. `draft.md`, `inbox/`, locks and transient files stay in the working directory. To inspect the current revision from a worker session, run `gc momotron graph --step "$STEP_ID" status` with its claimed workflow step ID. The workflow prompts supply the commands for each role. A run uses one root implementation convoy with a flat task dependency graph. The graph and review report formats are specified in [docs/graph-format.md](docs/graph-format.md).
 
 ## Verify the pack
 
@@ -54,4 +68,4 @@ uv run --no-project --with PyYAML==6.0.3 python -m unittest discover -s tests
 uv run tests/native_smoke.py --reference-city /path/to/installed/gascity-city
 ```
 
-The smoke test reads the reference city's pack paths and creates a disposable city, rig, and embedded Beads stores. It cooks the real formula, submits a rejected revision, revises it, checks stale-input refusal, materializes the approved graph, retries the command, and validates the standard decomposition artifact. It supplies the reviewer decisions directly and starts no model sessions.
+The smoke test reads the reference city's pack paths and creates a disposable city, rig, and embedded Beads stores. It cooks the real formula, submits a rejected revision, revises it, checks stale-input refusal, materializes the approved graph, retries the command, and validates the standard decomposition artifact. It supplies reviewer decisions directly, commits sample implementation work, and clones the final feature branch to verify the code and the indexed plan bundle together. It starts no model sessions.

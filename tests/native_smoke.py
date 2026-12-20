@@ -48,15 +48,23 @@ def smoke(base, layers, python_dir, cache_dir):
         cmd('git', 'init', '-q', cwd=path)
         cmd('bd', 'init', '--non-interactive', '-p', prefix, cwd=path)
         cmd('bd', 'config', 'set', 'types.custom', TYPES, cwd=path)
+    cmd('git', 'symbolic-ref', 'HEAD', 'refs/heads/main', cwd=rig)
+    cmd('git', 'config', 'user.name', 'Test operator', cwd=rig)
+    cmd('git', 'config', 'user.email', 'fixture@localhost', cwd=rig)
+    (rig / 'plans').mkdir(exist_ok=True)
+    (rig / 'plans/index.md').write_text("---\nokf_version: '0.2'\n---\n\n# Plans\n\n- [Older plan](old/index.md)\n")
+    cmd('git', 'add', '--', 'plans/index.md', cwd=rig)
+    cmd('git', 'commit', '-qm', 'Initial project', cwd=rig)
+    base_oid = cmd('git', 'rev-parse', 'HEAD', cwd=rig).strip()
     source = gc('bd', '--rig', 'fixture', 'create', '--title', 'Fixture request')['id']
-    root = rig / 'plans' / 'demo'
+    root = rig / 'plans' / source / 'build'
     root.mkdir(parents=True)
     cooked = gc('formula', 'cook', 'build-reviewed-graph', '--rig', 'fixture', '--attach', source,
                 '--var', f'artifact_root={root}')
     workflow = cooked['workflow_root_id']
     rows = gc('bd', '--rig', 'fixture', 'list', '--include-infra', '--include-ephemeral', '--all', '--limit=0')
     steps = {row['metadata']['momotron.operation']: row['id'] for row in rows
-             if 'momotron.operation' in row.get('metadata', {}) and '.iteration.1' in row['metadata']['gc.step_ref']}
+             if 'momotron.operation' in row.get('metadata', {}) and ('iteration.1' in row['metadata']['gc.step_ref'])}
 
     def graph(op, *args, fail=False):
         out = cmd('gc', 'momotron', 'graph', '--step', steps[op], *args, fail=fail)
@@ -120,9 +128,73 @@ def smoke(base, layers, python_dir, cache_dir):
     validator = layers['gc'] / 'assets/scripts/validate_build_artifact.py'
     cmd('uv', 'run', '--no-project', '--with', 'PyYAML==6.0.3', 'python', str(validator),
         '--schema', 'gc.build.decomposition.v1', '--path', str(root / 'decomposition.md'))
-    view = gc('convoy', 'status', receipt['convoy_id'])
-    print(f"PASS: rejected and stale graphs created zero beads; approved graph created {len(receipt['beads'])} tasks; "
-          f"retry reused {view['convoy']['id']}; both dispatcher gates and upstream decomposition validation passed.")
+    # Pin the request's graph before a worker can claim its first task.
+    assert receipt['beads']['implement'] not in {row['id'] for row in gc('bd', '--rig', 'fixture', 'ready')}
+    doc = root / 'decomposition.md'
+    original = doc.read_bytes()
+    doc.write_bytes(original + b'\nEdited after validation\n')
+    graph('archive-planning', 'archive-planning', fail=True)
+    doc.write_bytes(original)
+    graph('archive-planning', 'archive-planning')
+    gate('planning-commit', 'archive-planning')
+    ref = f'feature/momotron-{workflow}'
+    planning_oid = cmd('git', 'rev-parse', ref, cwd=rig).strip()
+    assert graph('archive-planning', 'archive-planning')
+    assert planning_oid == cmd('git', 'rev-parse', ref, cwd=rig).strip()
+    assert receipt['beads']['implement'] in {row['id'] for row in gc('bd', '--rig', 'fixture', 'ready', '--limit=0')}
+    assert 'plans/index.md' in cmd('git', 'ls-tree', '-r', '--name-only', ref, cwd=rig).splitlines()
+    paths = cmd('git', 'ls-tree', '-r', '--name-only', ref, cwd=rig).splitlines()
+    exported = next(path for path in paths if path.endswith('/decomposition.yaml'))
+    assert yaml.safe_load(cmd('git', 'show', f'{ref}:{exported}', cwd=rig)) == payload
+    checkout = base / 'worker'
+    cmd('git', 'worktree', 'add', '-q', '--detach', str(checkout), planning_oid, cwd=rig)
+    for key in ['implement', 'test']:
+        (checkout / (key + '.txt')).write_text(key + '\n')
+        cmd('git', 'add', '--', key + '.txt', cwd=checkout)
+        cmd('git', 'commit', '-qm', key, cwd=checkout)
+        tip = cmd('git', 'rev-parse', 'HEAD', cwd=checkout).strip()
+        anchor = receipt['beads'][key]
+        cmd('gc', 'bd', '--rig', 'fixture', 'update', anchor, '--set-metadata', 'gc.outcome=pass',
+            '--set-metadata', f'work_dir={checkout}', '--set-metadata', f'gc.momotron.result_commit={tip}')
+        cmd('gc', 'bd', '--rig', 'fixture', 'close', anchor, '--reason=Verified fixture implementation')
+    graph('integrate', 'integrate')
+    gate('delivery-commit', 'integrate')
+    integrated = cmd('git', 'rev-parse', ref, cwd=rig).strip()
+    review_tree = base / 'review'
+    cmd('git', 'worktree', 'add', '-q', '--detach', str(review_tree), integrated, cwd=rig)
+    cmd('gc', 'bd', '--rig', 'fixture', 'update', workflow, '--set-metadata', f'gc.momotron.review_worktree={review_tree}')
+    graph('review-delivery', 'accept-delivery')
+    (review_tree / 'test.txt').write_text('review fix\n')
+    cmd('git', 'commit', '-qam', 'Address implementation review', cwd=review_tree)
+    graph('review-delivery', 'accept-delivery', fail=True)
+    graph('review-delivery', 'review-fix')
+    graph('archive-final', 'archive-final', fail=True)  # The fix needs fresh approval.
+    graph('review-delivery', 'accept-delivery')
+    graph('archive-final', 'archive-final', fail=True)  # Reports are required.
+    for key, name, schema in [('implementation_summary', 'implementation-summary', 'implementation-summary'),
+                              ('review_report', 'review-report', 'review'), ('final_report', 'factory-run', 'final-report')]:
+        path = root / (name + '.md')
+        front = {'schema': f'gc.build.{schema}.v1', 'workflow': {'id': workflow, 'formula': 'build-reviewed-graph'},
+                 'status': 'approved'}
+        path.write_text('---\n' + yaml.safe_dump(front) + '---\n# ' + name + '\n\nVerified the feature.\n')
+        cmd('gc', 'bd', '--rig', 'fixture', 'update', workflow, '--set-metadata', f'gc.build.{key}_path={path}')
+    graph('archive-final', 'archive-final')
+    gate('final-commit', 'archive-final')
+    final = cmd('git', 'rev-parse', ref, cwd=rig).strip()
+    graph('archive-final', 'archive-final')
+    assert graph('archive-planning', 'archive-planning')['commit'] == planning_oid
+    assert final == cmd('git', 'rev-parse', ref, cwd=rig).strip()
+    assert base_oid == cmd('git', 'rev-parse', 'HEAD', cwd=rig).strip()
+    copy = base / 'fresh-clone'
+    cmd('git', 'clone', '--quiet', '--single-branch', '--branch', ref, str(rig), str(copy))
+    assert 'Older plan' in (copy / 'plans/index.md').read_text()
+    assert (copy / 'plans' / source / 'index.md').is_file()
+    assert (copy / 'test.txt').read_text() == 'review fix\n'
+    assert yaml.safe_load((copy / exported).read_text()) == payload
+    for file in ['requirements.md', 'decomposition.md', 'implementation-summary.md', 'review-report.md', 'factory-run.md']:
+        assert list((copy / 'plans').rglob(file)), file
+    assert list((copy / 'plans').rglob('plan.md')) or list((copy / 'plans').rglob('implementation-plan.md'))
+    print('PASS: fresh feature-branch clone contains code, planning records, decomposition YAML, OKF indexes and final reports.')
 
 
 if __name__ == '__main__':

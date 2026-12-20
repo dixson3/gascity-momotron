@@ -18,6 +18,12 @@ internal = true
 
 # Reuse the pinned worker instructions and resolve its checks from the pack layer.
 [[steps]]
+id = "prepare-worktree"
+title = "Prepare a detached task checkout from the tracked planning commit"
+metadata = { "gc.run_target" = "gc.run-operator" }
+description_file = "../assets/workflows/build-reviewed-graph/prepare-item.md"
+
+[[steps]]
 id = "implement"
 title = "Implement owned work"
 needs = ["prepare-worktree"]
@@ -31,3 +37,10 @@ max_attempts = 3
 mode = "exec"
 path = "../assets/scripts/checks/build-artifact-valid.sh"
 timeout = "5m"
+
+[[steps]]
+id = "close-source-anchor"
+title = "Record the verified implementation commit and close the source anchor"
+needs = ["implement"]
+metadata = { "gc.run_target" = "gc.run-operator" }
+description_file = "../assets/workflows/build-reviewed-graph/close-source-anchor.md"

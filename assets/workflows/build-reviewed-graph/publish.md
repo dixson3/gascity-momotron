@@ -1,0 +1,5 @@
+Read the workflow root’s `gc.momotron.archive_branch`, `gc.momotron.archive_base_branch`, `gc.momotron.final_commit` and final report path. Verify the local `refs/heads/<archive_branch>` names that exact commit. Apply the Gas City publish preflight with `push={{push}}` and `open_pr={{open_pr}}`.
+
+When push is authorized, publish `<final-commit>:refs/heads/<archive-branch>` under the existing collision policy. Verify the remote ref names the final commit. When PR creation is authorized, use the archive branch as the PR head and the recorded base branch as the PR base. Confirm the PR head SHA. If the run started on a detached commit and has no recorded base branch, obtain the project’s configured PR base before opening the PR.
+
+When publication is disabled, record `gc.publish_outcome=noop`, `gc.publish_mode=disabled`, `gc.outcome=pass`, the existing build outcome, the final report path and the artifact root on the claimed step. Include the archive branch and commit in its close reason. Close only after the configured publication outcome is recorded.

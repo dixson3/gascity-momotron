@@ -200,7 +200,7 @@ def _verify(issues, rows, release_reason):
 
 
 def materialize(*, city: Path, rig: str, root_id: str, digest: str, tasks: list[dict], state_dir: Path,
-                convoy_spec: Mapping[str, str] | None = None) -> dict:
+                convoy_spec: Mapping[str, str] | None = None, release: bool = True) -> dict:
     """Return the verified rig convoy and local-key-to-ID mapping for an approved root."""
     city = city.resolve(strict=True)
     if not rig or not root_id or not digest:
@@ -225,7 +225,7 @@ def materialize(*, city: Path, rig: str, root_id: str, digest: str, tasks: list[
             rows = store.snapshot(all_ids)
             released = _verify(issues, rows, reason)
         store.verify_convoy(convoy.id, ids.values())
-        if not released:
+        if release and not released:
             store.bd("close", barrier.id, "--reason=" + reason)
             gate = store.snapshot([barrier.id])[barrier.id]
             if gate["status"] != "closed" or gate.get("close_reason") != reason:

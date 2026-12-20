@@ -1,0 +1,1 @@
+Run `gc momotron graph --step <claimed-step-id> archive-final`. This verifies the reviewed feature revision and commits the final reports and updated OKF indexes on its branch. Record the returned branch and commit before closing with `gc.outcome=pass`. A missing report, changed plan or stale review blocks publication.

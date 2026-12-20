@@ -16,7 +16,7 @@ import tempfile
 
 import yaml
 
-from momograph import artifacts, beads
+from momograph import archive, artifacts, beads, delivery
 
 
 FORMULA = "build-reviewed-graph"
@@ -77,6 +77,7 @@ class Build:
         if len(candidates) != 1:
             raise ValueError("the claimed step must belong to one registered project rig")
         self.rig = candidates[0]["name"]
+        self.default_branch = candidates[0].get("default_branch") or ""
         self.repo = Path(candidates[0]["path"]).resolve(strict=True)
         self.step = self.metadata(step_id)
         self.workflow = self.step.get("gc.root_bead_id", "")
@@ -96,12 +97,15 @@ class Build:
                 or self.decomposition in (self.requirements, self.plan)):
             raise ValueError("decomposition output must be distinct from the inputs and graph archive, under artifact_root")
 
-    def metadata(self, issue):
+    def issue(self, issue):
         result = decode(gc(self.city, "bd", "--rig", self.rig, "show", issue, "--json"))
         row = result[0] if isinstance(result, list) else result
         if row["id"] != issue:
             raise ValueError(f"unexpected issue returned for {issue}")
-        return row.get("metadata") or {}
+        return row
+
+    def metadata(self, issue):
+        return self.issue(issue).get("metadata") or {}
 
     def stamp(self, fields):
         args = ["bd", "--rig", self.rig, "update", self.workflow]
@@ -168,7 +172,10 @@ def execute(build, args):
         digest = build.meta.get("gc.momotron.revision", "")
         claim = graph / "materializing.json"
         operation = build.step.get("momotron.operation", "")
-        if args.verb != "status" and operation != (args.lane if args.verb == "submit" else args.verb):
+        expected = args.lane if args.verb == "submit" else args.verb
+        if args.verb in ("accept-delivery", "review-fix"):
+            expected = "review-delivery"
+        if args.verb != "status" and operation != expected:
             raise ValueError(f"this workflow step cannot perform {args.verb}")
         if args.verb == "status":
             latest = artifacts.latest(build.root) or {}
@@ -180,6 +187,7 @@ def execute(build, args):
         if args.verb == "freeze":
             if claim.exists():
                 raise ValueError("materialization has already started for this build")
+            archive.bind_base(build)
             result = artifacts.freeze(build.root, graph / "draft.md", **inputs)
             new_digest = result["digest"]
             if digest != new_digest:
@@ -196,6 +204,12 @@ def execute(build, args):
         if args.verb == "approved":
             build.stamp({"gc.momotron.approved": digest})
             return {"approved": digest}
+        if args.verb in ("archive-planning", "archive-final"):
+            return archive.checkpoint(build, accepted, args.verb.removeprefix("archive-"))
+        if args.verb == "integrate":
+            return delivery.integrate(build)
+        if args.verb in ("accept-delivery", "review-fix"):
+            return archive.review_result(build, fix=args.verb == "review-fix")
         # Bind the first attempt before creating any implementation beads. A retry
         # may finish the same graph, including after acknowledgment loss.
         start = {**provenance, "digest": digest}
@@ -205,7 +219,7 @@ def execute(build, args):
             raise ValueError("approved stage has not recorded this revision")
         write_json(claim, start)
         result = beads.materialize(city=build.city, rig=build.rig, root_id=build.workflow,
-                                   digest=digest, tasks=accepted["tasks"], state_dir=graph, convoy_spec=accepted["convoy"])
+                                   digest=digest, tasks=accepted["tasks"], state_dir=graph, convoy_spec=accepted["convoy"], release=False)
         receipt = {**start, **result, "convoy_key": accepted["convoy"]["key"],
                    "requirements_digest": accepted["requirements_digest"], "plan_digest": accepted["plan_digest"],
                    "reviews": {lane: review["report_digest"] for lane, review in accepted["reviews"].items()}}
@@ -213,6 +227,8 @@ def execute(build, args):
         atomic_write(build.decomposition, decomposition_text(build, accepted, result))
         build.stamp({"gc.momotron.materialized": digest, "gc.input_convoy_id": result["convoy_id"],
                      "gc.build.implementation_convoy_id": result["convoy_id"],
+                     "gc.momotron.decomposition_digest": artifacts._hash(artifacts._input(build.decomposition)),
+                     "gc.momotron.receipt_digest": artifacts._hash(artifacts._input(graph / "materialization.json")),
                      "gc.build.decomposition_path": str(build.decomposition)})
         return receipt
 
@@ -221,7 +237,8 @@ def main():
     parser = argparse.ArgumentParser(prog="gc momotron graph")
     parser.add_argument("--step", default=os.environ.get("GC_BEAD_ID", ""), help="claimed workflow step bead")
     verbs = parser.add_subparsers(dest="verb", required=True)
-    for name in ("status", "freeze", "approved", "materialize"):
+    for name in ("status", "freeze", "approved", "materialize", "archive-planning", "integrate",
+                 "accept-delivery", "review-fix", "archive-final"):
         verbs.add_parser(name)
     submit = verbs.add_parser("submit")
     submit.add_argument("lane", choices=["implementation", "test-risk"])

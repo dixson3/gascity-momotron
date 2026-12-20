@@ -1,1 +1,1 @@
-description = "Draft, review, and materialize a build's pinned task graph"
+description = "Review and materialize a task graph, integrate delivery, and archive the build in Git"
