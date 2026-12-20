@@ -60,6 +60,16 @@ trace:
 
 The coverage statuses are `covered`, `not_applicable`, `deferred`, `blocked`, `out_of_scope`, and `superseded`. Every noncovered entry requires a nonblank `rationale`. A canonical noncovered entry carries through to the graph and has no assigned bead. A covered ID needs at least one assigned bead or an explicit noncovered entry in the graph payload. For requirements without `trace`, a frontmatter `requirements` or `requirement_ids` list supplies the IDs. These lists accept strings or mappings with `id` and default their IDs to `covered`.
 
+For an opt-in model pilot, the decomposer also writes a separate `## Worker Predictions` heading in the graph Markdown, followed by one fenced YAML block as below. Copy the candidate exactly from `status.pilot_candidate` and use every task key exactly once. Outcomes are `unassisted`, `needs-help`, and `needs-replanning`. The graph digest covers these predictions and their reasons. The materializer reads the Bead Creation Payload for dispatch.
+
+```yaml
+candidate: magpie/codex/gpt-6.2-sol
+tasks:
+  parser:
+    outcome: unassisted
+    reason: The assignment pins the input, expected parse result, and regression check.
+```
+
 An optional payload `coverage` mapping records explicit dispositions by requirement ID. For example, `coverage: {REQ-003: {status: deferred, rationale: Waiting for the upstream contract.}}` accounts for an unassigned ID. An explicit `covered` entry requires a bead assignment. Status and assignment must agree. `approved(...)["coverage"]` supplies the final ordered list of `{id, status, rationale?}` records for decomposition frontmatter and the corresponding Markdown coverage table.
 
 ## Review reports

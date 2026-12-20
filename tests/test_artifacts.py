@@ -74,6 +74,25 @@ class ArtifactTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         return Run(Path(directory.name))
 
+    def test_pilot_predictions_cover_exact_tasks_and_model_before_freeze(self):
+        run = self.new_run()
+        model = 'magpie/codex/gpt-6.2-sol'
+        original = run.draft.read_text()
+        row = {'outcome': 'unassisted', 'reason': 'Regression is pinned.'}
+        params = (run.root, run.draft, run.req, run.plan, run.rig, run.workflow)
+        for candidate, tasks in [(model, {}), (model, {'api': row, 'extra': row}), ('other/model', {'api': row}),
+                                 (model, {'api': {**row, 'outcome': 'pass'}}), (model, {'api': {**row, 'reason': ''}})]:
+            section = '## Worker Predictions\n```yaml\n' + yaml.safe_dump({'candidate': candidate, 'tasks': tasks}) + '```\n'
+            run.draft.write_text(original + section)
+            with self.subTest(section=section), self.assertRaises(ValueError):
+                artifacts.freeze(*params, candidate=model)
+            self.assertIsNone(artifacts.latest(run.root))
+        run.draft.write_text(original)
+        existing = run.freeze()
+        with self.assertRaisesRegex(ValueError, 'Worker Predictions'):
+            artifacts.freeze(*params, candidate=model)
+        self.assertEqual(artifacts.latest(run.root), existing)
+
     def test_frozen_bytes_and_verified_materialization_snapshot(self):
         run = self.new_run()
         self.assertIsNone(artifacts.latest(run.root))

@@ -58,6 +58,12 @@ The run's `artifact_root` contains the requirements, implementation plan, and st
 
 The archive selects the frozen journal, provenance, receipt, and build documents from this working directory. `draft.md`, `inbox/`, locks and transient files stay in the working directory. To inspect the current revision from a worker session, run `gc momotron graph --step "$STEP_ID" status` with its claimed workflow step ID. The workflow prompts supply the commands for each role. A run uses one root implementation convoy with a flat task dependency graph. The graph and review report formats are specified in [docs/graph-format.md](docs/graph-format.md).
 
+## Run the role model pilot
+
+The opt-in pilot compares three configurations on matched project tasks. `strong-only` assigns the strong model to every routed role. `worker-only` uses the candidate model throughout. `mixed` assigns the candidate to implementation and review fixes, with the strong model handling planning, decomposition, independent review and operations. The defaults are Astra and Sol. A separately registered Qwen model can be the worker in a second series.
+
+Run `gc momotron pilot help` for the installed commands. Each measured trial has its own city, project clone and session inventory. The reviewed graph records predictions before implementation when started with `--var pilot_candidate=<provider/model>`. Predictions are archived as `worker-predictions.json` alongside the unchanged task YAML. Role defaults control execution. The operator runbook covers profile setup, usage capture, independent scoring and comparison. [Run the pilot](docs/model-pilot.md) · [Implementation plan](plans/model-role-pilot/plan.md)
+
 ## Verify the pack
 
 From the pack checkout:

@@ -250,6 +250,12 @@ def project(build, phase, existing_index: bytes | None) -> dict[str, bytes]:
              sources['graph.md']: 'Frozen task graph', **{reviews[lane]: f'{lane} graph review' for lane in _LANES},
              'task-graph/journal/': 'Complete frozen revision journal', 'task-graph/provenance.json': 'Build provenance',
              'task-graph/materialization.json': 'Materialization receipt'}
+    candidate = build.meta.get('gc.var.pilot_candidate', 'disabled')
+    if candidate != 'disabled':
+        predictions = artifacts.pilot_predictions(files[sources['graph.md']], approved['tasks'], candidate)
+        packet = {'workflow': build.workflow, 'graph_digest': digest, **predictions}
+        files['worker-predictions.json'] = (json.dumps(packet, indent=2, sort_keys=True) + '\n').encode()
+        links['worker-predictions.json'] = 'Pre-implementation worker predictions'
     paths = {req, plan, decomposition}
     if len(paths) != 3:
         raise ValueError('archive document paths overlap')

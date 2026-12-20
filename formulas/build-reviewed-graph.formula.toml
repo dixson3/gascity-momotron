@@ -9,6 +9,10 @@ description = "Run build-basic with independent task graph reviews before creati
 name = "build-reviewed-graph"
 description = "Build from approved requirements and a reviewed task graph, then drain, review, and optionally publish."
 
+[vars.pilot_candidate]
+description = "Optional provider/model for pre-implementation predictions in a role model pilot."
+default = "disabled"
+
 # These producer overrides resolve the pinned validators from pack assets.
 # A .gc/scripts check would be looked up in the runtime work or store directory.
 [[steps]]

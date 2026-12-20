@@ -59,8 +59,9 @@ def smoke(base, layers, python_dir, cache_dir):
     source = gc('bd', '--rig', 'fixture', 'create', '--title', 'Fixture request')['id']
     root = rig / 'plans' / source / 'build'
     root.mkdir(parents=True)
+    candidate = 'magpie/codex/gpt-6.2-sol'
     cooked = gc('formula', 'cook', 'build-reviewed-graph', '--rig', 'fixture', '--attach', source,
-                '--var', f'artifact_root={root}')
+                '--var', f'artifact_root={root}', '--var', f'pilot_candidate={candidate}')
     workflow = cooked['workflow_root_id']
     rows = gc('bd', '--rig', 'fixture', 'list', '--include-infra', '--include-ephemeral', '--all', '--limit=0')
     steps = {row['metadata']['momotron.operation']: row['id'] for row in rows
@@ -88,8 +89,15 @@ def smoke(base, layers, python_dir, cache_dir):
     test = {**deepcopy(task), 'key': 'test', 'title': 'Verify', 'dependencies': ['implement']}
     payload = {'target_rig': 'fixture', 'convoys': [{'key': 'delivery', 'title': 'Delivery', 'description': 'Service', 'beads': [task, test]}]}
 
+    assert status['pilot_candidate'] == candidate
+    predictions = {'candidate': candidate, 'tasks': {key: {'outcome': 'unassisted', 'reason': 'Bounded fixture.'}
+                                                     for key in ('implement', 'test')}}
+
     def freeze():
-        Path(status['draft']).write_text('## Bead Creation Payload\n\n```yaml\n' + yaml.safe_dump(payload) + '```\n')
+        body = '## Bead Creation Payload\n\n```yaml\n' + yaml.safe_dump(payload) + '```\n'
+        Path(status['draft']).write_text(body)
+        graph('freeze', 'freeze', fail=True)
+        Path(status['draft']).write_text(body + '\n## Worker Predictions\n```yaml\n' + yaml.safe_dump(predictions) + '```\n')
         return graph('freeze', 'freeze')
 
     def review(snapshot, lane, findings=None):
@@ -191,10 +199,20 @@ def smoke(base, layers, python_dir, cache_dir):
     assert (copy / 'plans' / source / 'index.md').is_file()
     assert (copy / 'test.txt').read_text() == 'review fix\n'
     assert yaml.safe_load((copy / exported).read_text()) == payload
+    packet = json.loads((copy / exported).with_name('worker-predictions.json').read_bytes())
+    assert packet == {**predictions, 'workflow': workflow, 'graph_digest': second['digest']}
     for file in ['requirements.md', 'decomposition.md', 'implementation-summary.md', 'review-report.md', 'factory-run.md']:
         assert list((copy / 'plans').rglob(file)), file
     assert list((copy / 'plans').rglob('plan.md')) or list((copy / 'plans').rglob('implementation-plan.md'))
-    print('PASS: fresh feature-branch clone contains code, planning records, decomposition YAML, OKF indexes and final reports.')
+    observations = {k: packet[k] for k in ('workflow', 'graph_digest')}
+    observations['tasks'] = {k: {'initial_model': candidate, 'outcome': 'unassisted', 'evidence': 'fixture check'}
+                             for k in predictions['tasks']}
+    observed = base / 'observed.json'
+    observed.write_text(json.dumps(observations))
+    assessed = json.loads(cmd('gc', 'momotron', 'pilot', 'assess', '--observations', str(observed),
+                              '--predictions', str((copy / exported).with_name('worker-predictions.json'))))
+    assert assessed['matched_predictions'] == assessed['comparable_tasks'] == 2
+    print('PASS: fresh clone contains the reviewed code, planning archive and pilot predictions. Installed pilot command assessed both fixture tasks.')
 
 
 if __name__ == '__main__':

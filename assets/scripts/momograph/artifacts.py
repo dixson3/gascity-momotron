@@ -181,11 +181,11 @@ def _requirements(raw, rig):
     return by_id
 
 
-def _payload(raw):
+def _fenced_yaml(raw, title):
     text = _markdown(raw, "graph")
-    headings = list(re.finditer(r"^## Bead Creation Payload[ \t]*$", text, re.M))
+    headings = list(re.finditer(r"^## " + re.escape(title) + r"[ \t]*$", text, re.M))
     if len(headings) != 1:
-        raise ArtifactError("expected exactly one Bead Creation Payload heading")
+        raise ArtifactError(f"expected exactly one {title} heading")
     heading = headings[0]
     fence = ""
     for line in text[:heading.start()].splitlines():
@@ -197,8 +197,26 @@ def _payload(raw):
                 fence = ""
     match = re.match(r"\n(?:[ \t]*\n)*```ya?ml[ \t]*\n(.*?)^```([^\n]*)", text[heading.end():], re.M | re.S)
     if fence or not match or match[2].strip():
-        raise ArtifactError("expected a fenced YAML block under Bead Creation Payload")
+        raise ArtifactError(f"expected a fenced YAML block under {title}")
     return _yaml(match[1])
+
+
+def _payload(raw):
+    return _fenced_yaml(raw, "Bead Creation Payload")
+
+
+def pilot_predictions(raw, tasks, candidate):
+    packet = _mapping(_fenced_yaml(raw, "Worker Predictions"), "predictions", ["candidate", "tasks"])
+    if packet["candidate"] != candidate:
+        raise ArtifactError("prediction candidate differs from the configured pilot candidate")
+    keys = [task["key"] for task in tasks]
+    rows = _mapping(packet["tasks"], "task predictions", keys)
+    for key, row in rows.items():
+        _mapping(row, key, ["outcome", "reason"])
+        if row["outcome"] not in ("unassisted", "needs-help", "needs-replanning"):
+            raise ArtifactError(f"invalid predicted outcome for {key}")
+        _text(row["reason"], f"prediction reason for {key}")
+    return packet
 
 
 def _coverage(canonical, assigned, coverage):
@@ -568,13 +586,17 @@ def _publish(parent, state, event, files):
         raise ArtifactError(f"cannot commit journal event {ordinal}: {exc}") from exc
 
 
-def freeze(root: Path, draft: Path, requirements: Path, plan: Path, rig: str, workflow: str) -> dict:
+def freeze(root: Path, draft: Path, requirements: Path, plan: Path, rig: str, workflow: str, *, candidate="") -> dict:
     """Publish the exact input bytes, or return an identical latest revision."""
     sources = {"graph.md": _input(draft), "requirements.md": _input(requirements), "plan.md": _input(plan)}
     with _journal(root, create=True) as (parent, state):
         if state.sources == sources and state.current["rig"] == rig and state.current["workflow"] == workflow:
+            if candidate:
+                pilot_predictions(sources["graph.md"], state.tasks, candidate)
             return state.result(root)
         event = state.revision(sources, rig, workflow)
+        if candidate:
+            pilot_predictions(sources["graph.md"], state.tasks, candidate)
         _publish(parent, state, event, sources)
         return state.result(root)
 
@@ -597,7 +619,7 @@ def latest(root: Path) -> dict | None:
         return state.result(root) if state.current else None
 
 
-def approved(root: Path, digest: str, requirements: Path, plan: Path, rig: str, workflow: str) -> dict:
+def approved(root: Path, digest: str, requirements: Path, plan: Path, rig: str, workflow: str, *, candidate="") -> dict:
     """Return the verified in-memory task snapshot for use under the caller's lock."""
     with _journal(root) as (_, state):
         state.require_latest(digest)
@@ -605,6 +627,8 @@ def approved(root: Path, digest: str, requirements: Path, plan: Path, rig: str, 
             raise ArtifactError("approved graph rig or workflow mismatch")
         if _input(requirements) != state.sources["requirements.md"] or _input(plan) != state.sources["plan.md"]:
             raise ArtifactError("approved graph source bytes changed")
+        if candidate:
+            pilot_predictions(state.sources["graph.md"], state.tasks, candidate)
         for lane in _LANES:
             if state.reviews.get(lane, {}).get("verdict") != "accept":
                 raise ArtifactError(f"missing accept verdict for {lane}")

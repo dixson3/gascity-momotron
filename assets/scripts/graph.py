@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 
 import yaml
@@ -130,6 +129,11 @@ class Build:
             raise ValueError("workflow was cooked from a different pack revision or formula override")
         commit = commit or "local-development"
         provenance = {"pack_commit": commit, "workflow": self.workflow, "rig": self.rig}
+        candidate = self.meta.get("gc.var.pilot_candidate", "disabled")
+        if candidate != "disabled":
+            if not isinstance(candidate, str) or not re.fullmatch(r"[\w.-]+/[\w./:+-]+", candidate):
+                raise ValueError("pilot_candidate must name a provider/model")
+            provenance["pilot_candidate"] = candidate
         path = self.graph / "provenance.json"
         if path.exists():
             if decode(path.read_text()) != provenance:
@@ -168,7 +172,8 @@ def execute(build, args):
         fcntl.flock(lock, fcntl.LOCK_EX)
         build.meta = build.metadata(build.workflow)
         provenance = build.ensure_pack()
-        inputs = dict(requirements=build.requirements, plan=build.plan, rig=build.rig, workflow=build.workflow)
+        inputs = dict(requirements=build.requirements, plan=build.plan, rig=build.rig, workflow=build.workflow,
+                      candidate=provenance.get("pilot_candidate", ""))
         digest = build.meta.get("gc.momotron.revision", "")
         claim = graph / "materializing.json"
         operation = build.step.get("momotron.operation", "")
