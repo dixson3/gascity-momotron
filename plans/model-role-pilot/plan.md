@@ -1,3 +1,8 @@
+---
+okf_version: '0.2'
+title: Role model pilot for reviewed builds
+---
+
 # Role model pilot for reviewed builds
 
 ## Decision and scope
@@ -17,6 +22,10 @@ Use Gas City to measure which assignments an economical worker can complete afte
 - A normal build accepts its existing graph. A pilot build refuses a missing or mismatched prediction, including on retry. Predictions survive in the Git planning archive and both reviewers see the original bytes.
 - The pilot operator can prepare and verify each arm in an isolated city and collect and compare trial receipts using the installed pack command. An unavailable route, model mismatch, duplicate evidence, unknown cost or unmatched starting conditions cannot silently yield a favorable result.
 - Tests exercise actual temporary repositories and disposable city state plus synthetic Pi usage events. No production role or user preference changes are necessary to install the pack.
+
+## Verification record
+
+The native disposable build exercised rejection of missing predictions, independent graph review, worker release and a fresh single-branch clone. The installed pack command assessed the predictions from that clone. A separate three-arm fixture exercised Pi receipt collection, host evidence digests and matched scoring through the Gas City command. The tests use synthetic model responses. The pilot's cost and quality results will come from separately authorized workload trials.
 
 ## Follow-up decision
 
