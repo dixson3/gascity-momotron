@@ -1,0 +1,57 @@
+# gascity-momotron
+
+`build-reviewed-graph` is a Gas City build formula for teams that want to review the exact task graph before creating implementation beads. It extends `build-basic` and uses Gas City's existing design, implementation, and review roles. All graph review and execution run inside Gas City.
+
+## Install
+
+Use a city with Gas City 1.5.3, Beads 1.4.0, `jq`, and `uv` with managed Python 3.11 or newer. The pack command uses the pinned PyYAML dependency declared in `assets/scripts/graph.py`. Give the target project rig the standard `gascity/roles` import. The pack manifest pins the upstream build methodology.
+
+From the city directory, install the pack under the `momotron` binding. Set `PACK_COMMIT` to the full commit of the release you want. The Git credentials used by Gas City need read access to this repository.
+
+```sh
+gc import add --name momotron --version "sha:${PACK_COMMIT:?set the released commit}" https://github.com/dixson3/gascity-momotron
+gc import check
+gc formula show build-reviewed-graph --rig betamax
+```
+
+Store the resulting city `pack.toml` and `packs.lock` in your city configuration repository or starter. After restoring them in a new city, `gc import install` installs the locked imports. Each in-progress graph run records its pack revision. Finish active reviewed builds before changing the pin.
+
+## Start a reviewed build
+
+From the city, supply a rig-owned request bead and a fresh artifact directory inside that rig. For example, with `BEAD_ID` set to an existing `betamax` request:
+
+```sh
+gc sling betamax/gc.run-operator "${BEAD_ID:?set a betamax work bead}" --on build-reviewed-graph \
+  --var "artifact_root=plans/${BEAD_ID}/build"
+```
+
+The workflow produces requirements and an implementation plan, runs the standard plan review, and then runs the following steps.
+
+1. The decomposer writes `task-graph/draft.md` with stable task keys, dependencies, requirement references, acceptance criteria, and verification steps. Freezing a revision stores the original Markdown and its two upstream inputs.
+2. The implementation and test-risk reviewers each receive the frozen revision. Both submit findings against its graph, requirements, and plan digests. A request for changes sends the graph back for revision. The workflow allows up to three rounds. A revision must account for prior findings.
+3. After both lanes accept, the materializer verifies the approval and the current inputs again. It creates a blocked release bead, the implementation tasks, and their convoy. It reads back the task contents, typed dependencies and membership before closing the release bead. Stable IDs let an interrupted attempt reconcile existing records and finish the same operation.
+4. The build records the convoy on the workflow root and resumes the selected implementation mode, implementation review, and optional publication. The ordinary `build-basic` entry point remains available.
+
+## Inspect a run
+
+The run's `artifact_root` contains the requirements, implementation plan, and standard `decomposition.md`. Its `task-graph/` directory contains the following records.
+
+| Path | Contents |
+| --- | --- |
+| `journal/` | Frozen graph, requirements and plan snapshots, reviewer reports, and manifests identifying each revision. |
+| `provenance.json` | Workflow ID, rig and pack commit. |
+| `materialization.json` | Approved digest, review references, implementation convoy ID and task key to bead ID mapping. |
+
+Retain the journal, provenance, receipt, and upstream build documents together in the rig when archiving a build. `draft.md` and `inbox/` are working files. To inspect the current revision from a worker session, run `gc momotron graph --step "$STEP_ID" status` with its claimed workflow step ID. The workflow prompts supply the commands for each role. A run uses one root implementation convoy with a flat task dependency graph. The graph and review report formats are specified in [docs/graph-format.md](docs/graph-format.md).
+
+## Verify the pack
+
+From the pack checkout:
+
+```sh
+gc lint .
+uv run --no-project --with PyYAML==6.0.3 python -m unittest discover -s tests
+uv run tests/native_smoke.py --reference-city /path/to/installed/gascity-city
+```
+
+The smoke test reads the reference city's pack paths and creates a disposable city, rig, and embedded Beads stores. It cooks the real formula, submits a rejected revision, revises it, checks stale-input refusal, materializes the approved graph, retries the command, and validates the standard decomposition artifact. It supplies the reviewer decisions directly and starts no model sessions.

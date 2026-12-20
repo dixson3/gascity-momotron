@@ -1,0 +1,183 @@
+formula = "build-reviewed-graph"
+version = 1
+contract = "graph.v2"
+extends = ["build-basic"]
+target_required = true
+description = "Run build-basic with independent task graph reviews before creating the implementation convoy."
+
+[catalog]
+name = "build-reviewed-graph"
+description = "Build from approved requirements and a reviewed task graph, then drain, review, and optionally publish."
+
+# These producer overrides resolve the pinned validators from pack assets.
+# A .gc/scripts check would be looked up in the runtime work or store directory.
+[[steps]]
+id = "requirements"
+title = "Generate requirements"
+needs = ["prepare"]
+metadata = { "gc.run_target" = "gc.requirements-planner", "gc.build.artifact_schema" = "gc.build.requirements.v1", "gc.build.artifact_path_keys" = "gc.build.requirements_path,gc.var.requirements_path" }
+description_file = "../assets/workflows/build-basic/requirements.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/build-artifact-valid.sh"
+timeout = "5m"
+
+[[steps]]
+id = "plan"
+title = "Write implementation plan"
+needs = ["requirements"]
+metadata = { "gc.run_target" = "gc.design-author", "gc.build.artifact_schema" = "gc.build.plan.v1", "gc.build.artifact_path_keys" = "gc.build.plan_path,gc.var.plan_path" }
+description_file = "../assets/workflows/build-basic/plan.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/build-artifact-valid.sh"
+timeout = "5m"
+
+[[steps]]
+id = "review-task-graph"
+title = "Review a frozen task graph before creating work items"
+needs = ["plan-review"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.run-operator" }
+description_file = "../assets/workflows/build-reviewed-graph/review-task-graph.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/momograph-approved.sh"
+timeout = "5m"
+
+[[steps.children]]
+id = "draft-task-graph"
+title = "Draft or revise the task graph and freeze it for review"
+metadata = { "gc.run_target" = "gc.task-decomposer", "momotron.operation" = "freeze" }
+description_file = "../assets/workflows/build-reviewed-graph/draft-task-graph.md"
+
+[[steps.children]]
+id = "review-implementation"
+title = "Review the frozen graph for implementation readiness"
+needs = ["draft-task-graph"]
+metadata = { "gc.run_target" = "gc.design-implementation-reviewer", "momotron.operation" = "implementation" }
+description_file = "../assets/workflows/build-reviewed-graph/review-implementation.md"
+
+[[steps.children]]
+id = "review-test-risk"
+title = "Review the frozen graph for test coverage and risk"
+needs = ["draft-task-graph"]
+metadata = { "gc.run_target" = "gc.design-test-risk-reviewer", "momotron.operation" = "test-risk" }
+description_file = "../assets/workflows/build-reviewed-graph/review-test-risk.md"
+
+[[steps.children]]
+id = "confirm-graph-reviews"
+title = "Record the result of both task graph reviews"
+needs = ["review-implementation", "review-test-risk"]
+metadata = { "gc.run_target" = "gc.run-operator", "momotron.operation" = "approved" }
+description_file = "../assets/workflows/build-reviewed-graph/confirm-graph-reviews.md"
+
+[[steps]]
+id = "materialize"
+title = "Materialize the approved task graph"
+needs = ["review-task-graph"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.task-decomposer", "momotron.operation" = "materialize", "gc.build.artifact_schema" = "gc.build.decomposition.v1", "gc.build.artifact_path_keys" = "gc.build.decomposition_path,gc.var.decomposition_path" }
+description_file = "../assets/workflows/build-reviewed-graph/materialize.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/momograph-materialized.sh"
+timeout = "5m"
+
+# Keep the inherited logical ID as the artifact checkpoint for both drains.
+[[steps]]
+id = "decompose"
+title = "Validate the materialized decomposition"
+needs = ["materialize"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.task-decomposer", "gc.build.artifact_schema" = "gc.build.decomposition.v1", "gc.build.artifact_path_keys" = "gc.build.decomposition_path,gc.var.decomposition_path" }
+description_file = "../assets/workflows/build-reviewed-graph/decompose.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/build-artifact-valid.sh"
+timeout = "5m"
+
+[[steps]]
+id = "implement"
+title = "Drain build implementation"
+needs = ["decompose"]
+condition = "{{drain_policy}} == separate"
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "{{implementation_target}}" }
+description_file = "../assets/workflows/build-basic/implement.md"
+[steps.drain]
+context = "separate"
+formula = "reviewed-graph-do-work"
+member_access = "exclusive"
+
+[[steps]]
+id = "implement-same-session"
+title = "Drain build implementation in one shared session"
+needs = ["decompose"]
+condition = "{{drain_policy}} == same-session"
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "{{implementation_target}}" }
+description_file = "../assets/workflows/build-basic/implement-same-session.md"
+[steps.drain]
+context = "shared"
+formula = "reviewed-graph-do-work-item"
+on_item_failure = "skip_remaining"
+member_access = "exclusive"
+[steps.drain.item]
+single_lane = true
+
+# Failed checks close their logical control bead. A scope abort also skips the
+# still-open drains, so completion alone can never drain the launch convoy.
+[[steps]]
+id = "reviewed-build"
+title = "Settle the reviewed build"
+needs = ["publish"]
+metadata = { "gc.kind" = "scope", "gc.scope_name" = "reviewed-build", "gc.scope_role" = "body" }
+description_file = "../assets/workflows/build-reviewed-graph/reviewed-build.md"
+
+[[steps]]
+id = "summarize-implementation"
+title = "Write canonical implementation summary"
+needs = ["implement", "implement-same-session"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.run-operator", "gc.build.artifact_schema" = "gc.build.implementation-summary.v1", "gc.build.artifact_path_keys" = "gc.build.implementation_summary_path" }
+description_file = "../assets/workflows/build-base/summarize-implementation.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/build-artifact-valid.sh"
+timeout = "5m"
+
+[[steps]]
+id = "review"
+title = "Run starter implementation review"
+needs = ["summarize-implementation"]
+metadata = { "gc.run_target" = "gc.implementation-reviewer", "gc.build.artifact_schema" = "gc.build.review.v1", "gc.build.artifact_path_keys" = "gc.build.review_report_path" }
+expand = "reviewed-graph-build-review"
+expand_vars = { implementation_target = "{{implementation_target}}" }
+description_file = "../assets/workflows/build-basic/review.md"
+
+[[steps]]
+id = "finalize"
+title = "Finalize build-basic"
+needs = ["review"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.run-operator", "gc.build.artifact_schema" = "gc.build.final-report.v1", "gc.build.artifact_path_keys" = "gc.build.final_report_path" }
+description_file = "../assets/workflows/build-basic/finalize.md"
+[steps.check]
+max_attempts = 3
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/build-artifact-valid.sh"
+timeout = "5m"
+
+[[steps]]
+id = "publish"
+title = "Optionally publish build-basic"
+needs = ["finalize"]
+metadata = { "gc.scope_ref" = "reviewed-build", "gc.scope_role" = "member", "gc.on_fail" = "abort_scope", "gc.run_target" = "gc.publisher" }
+description_file = "../assets/workflows/build-basic/publish.md"

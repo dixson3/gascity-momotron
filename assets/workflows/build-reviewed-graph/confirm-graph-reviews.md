@@ -1,0 +1,3 @@
+After both lane submissions finish, run `gc momotron graph --step <claimed-step-id> approved`. The command verifies the current frozen evidence and records approval on the workflow root only when both lanes accepted that revision. Retain the command result in the close reason. Approval metadata belongs to the command.
+
+A valid request for revision is a completed review round. On a missing or rejected approval, record the diagnostic and close this join with `gc.outcome=pass` to finish collecting the round. The orchestrator checks the approval stamp independently after this scope closes, and starts another draft and review attempt within its budget if the stamp is absent or stale. Close only the claimed join. Leave the control bead to the orchestrator.

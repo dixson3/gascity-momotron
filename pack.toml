@@ -1,0 +1,9 @@
+[pack]
+name = "momotron"
+version = "0.1.0"
+schema = 2
+description = "Gas City build workflows with reviewed task graphs."
+
+[imports.gascity]
+source = "https://github.com/gastownhall/gascity-packs/tree/main/gascity"
+version = "sha:3b3b89f2011e06d84459aa7bea1552382f13930a"

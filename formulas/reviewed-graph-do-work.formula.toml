@@ -1,0 +1,33 @@
+description = """
+Full lifecycle implementation formula for one implementation convoy or a core
+drain-unit convoy of size one.
+
+Launch inputs:
+- input_convoy: {{convoy_id}}
+- context_path: {{context_path}} (empty means no extra context bundle)
+- implementation_target: {{implementation_target}}
+- summary_path: {{summary_path}} (empty means use the default item summary path)
+"""
+formula = "reviewed-graph-do-work"
+version = 1
+contract = "graph.v2"
+extends = ["do-work"]
+
+target_required = true
+internal = true
+
+# Reuse the pinned worker instructions and resolve its checks from the pack layer.
+[[steps]]
+id = "implement"
+title = "Implement owned work"
+needs = ["prepare-worktree"]
+metadata = { "gc.run_target" = "{{implementation_target}}", "gc.build.artifact_schema" = "gc.build.implementation-summary.v1", "gc.build.artifact_path_keys" = "gc.implementation.summary_path,gc.build.implementation_summary_path,gc.var.summary_path" }
+description_file = "../assets/workflows/do-work/implement.md"
+
+[steps.check]
+max_attempts = 3
+
+[steps.check.check]
+mode = "exec"
+path = "../assets/scripts/checks/build-artifact-valid.sh"
+timeout = "5m"

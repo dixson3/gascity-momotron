@@ -1,0 +1,1 @@
+Gas City settles this scope after the selected drain, summary, implementation review, final report and optional publish finish. A failed scoped check aborts its remaining members and leaves the failure visible to workflow finalization.
